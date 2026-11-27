@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+build/
+dist/
+.coverage
+htmlcov/
+signing-plan.md
+signing-plan.json
+signing-plan-with-promo.md
+.ruff_cache/

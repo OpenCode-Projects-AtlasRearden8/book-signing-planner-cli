@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "event": {
+    "title": "Cedar Creek AI Night",
+    "kind": "hybrid",
+    "date": "2027-03-13",
+    "start_time": "18:30",
+    "end_time": "20:00",
+    "venue": {
+      "name": "Cedar Creek Community Library",
+      "address": "100 Library Lane, Cedar Creek, IN 46001",
+      "contact": "Adult services coordinator",
+      "contact_email": "programming@cedarcreeklibrary.example",
+      "expected_attendance": 35,
+      "setup_minutes": 45,
+      "teardown_minutes": 30,
+      "provides_table": false,
+      "provides_chairs": false,
+      "provides_microphone": false,
+      "notes": "Use the west entrance after 6 PM; the main lot closes at 8:30 PM."
+    },
+    "travel": {
+      "origin": "Home office",
+      "distance_miles": 52,
+      "drive_minutes": 65,
+      "buffer_minutes": 20,
+      "parking_cost": 0,
+      "tolls": 0,
+      "fuel_cost": 9.5
+    },
+    "budget": {
+      "currency": "USD",
+      "printing": 18,
+      "refreshments": 20,
+      "giveaways": 25,
+      "table_rental": 15,
+      "other": 10
+    },
+    "books": [
+      {
+        "title": "The Massive AI Manual",
+        "price": 24.99,
+        "copies_owned": 60,
+        "unit_cost": 6.4,
+        "reserve": 8
+      },
+      {
+        "title": "Everyday AI Prompts",
+        "price": 14.99,
+        "copies_owned": 30,
+        "unit_cost": 3.9,
+        "reserve": 4
+      }
+    ],
+    "sales": {
+      "attendee_purchase_rate": 0.55,
+      "average_books_per_buyer": 1.0
+    },
+    "promotion": {
+      "audience": "local readers and beginners who feel behind on AI",
+      "tone": "warm, plain-spoken, never condescending",
+      "channels": [
+        "library newsletter",
+        "local author group",
+        "email list"
+      ],
+      "key_points": [
+        "A friendly, step-by-step introduction to everyday AI tools",
+        "Bring a phone or laptop for a hands-on demo",
+        "Signed copies available while supplies last"
+      ],
+      "links": [
+        "https://cedarcreeklibrary.example/events/ai-night"
+      ],
+      "hashtags": [
+        "#AIBasics",
+        "#IndieAuthor",
+        "#CedarCreekReads"
+      ]
+    },
+    "follow_up": {
+      "thank_you_days": 2,
+      "review_days": 7,
+      "custom_tasks": [
+        "Ask the library whether a spring beginner-AI workshop date is open."
+      ]
+    },
+    "cash_float": 60
+  }
+}

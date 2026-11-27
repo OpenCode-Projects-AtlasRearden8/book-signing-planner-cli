@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from decimal import Decimal
 
 from book_signing_planner.models import Event
 from book_signing_planner.planner import build_plan
@@ -25,6 +27,9 @@ def test_markdown_contains_required_sections(event: Event) -> None:
         assert heading in markdown
     assert "- [ ] Confirm the venue, date, and load-in time in writing." in markdown
     assert "$384.81" in markdown
+    assert "$141.77" in markdown
+    assert "| Basis |" in markdown
+    assert "| Estimated |" in markdown
     assert "Cedar Creek Community Library" in markdown
     assert "No AI draft requested" in markdown
 
@@ -74,4 +79,13 @@ def test_json_is_valid_and_machine_readable(event: Event) -> None:
     assert payload["summary"]["copies_to_bring"] == 25
     assert payload["stock"][0]["title"] == "The Massive AI Manual"
     assert isinstance(payload["summary"]["projected_revenue"], float)
+    assert payload["summary"]["break_even_revenue"] == 141.77
+    assert payload["budget"]["break_even_revenue"] == 141.77
     assert payload["venue_checklist"][0]["phase"] == "Before the event"
+
+
+def test_markdown_puts_minus_before_currency(event: Event) -> None:
+    event = replace(event, budget=replace(event.budget, other=Decimal(5000)))
+    markdown = render_markdown(build_plan(event))
+    assert "-$" in markdown
+    assert "$-" not in markdown

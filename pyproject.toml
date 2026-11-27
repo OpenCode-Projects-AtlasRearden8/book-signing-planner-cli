@@ -22,7 +22,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff>=0.6", "build>=1"]
 
 [project.scripts]
 book-signing-planner = "book_signing_planner.cli:main"
@@ -33,3 +33,6 @@ include = ["book_signing_planner*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.ruff]
+target-version = "py310"

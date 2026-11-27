@@ -51,9 +51,11 @@ def format_time_24(value: time) -> str:
 
 def format_money(value: Decimal, currency: str = "USD") -> str:
     rounded = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    sign = "-" if rounded < 0 else ""
+    amount = abs(rounded)
     if currency == "USD":
-        return f"${rounded:,.2f}"
-    return f"{currency} {rounded:,.2f}"
+        return f"{sign}${amount:,.2f}"
+    return f"{sign}{currency} {amount:,.2f}"
 
 
 def money_number(value: Decimal) -> float:

@@ -89,6 +89,8 @@ def _time(value: Any, path: str) -> time:
         raise ConfigError(f"{path} must be a 24-hour time such as 18:30") from exc
     if parsed.tzinfo is not None:
         raise ConfigError(f"{path} must be a local time without a timezone suffix")
+    if parsed.second or parsed.microsecond:
+        raise ConfigError(f"{path} must use HH:MM without seconds")
     return parsed
 
 
@@ -563,6 +565,6 @@ def event_from_document(document: Any) -> Event:
     document = _mapping(document, "document")
     _check_keys(document, ("schema_version", "event"), "document")
     version = document.get("schema_version", 1)
-    if isinstance(version, bool) or version != 1:
+    if isinstance(version, bool) or not isinstance(version, int) or version != 1:
         raise ConfigError("document.schema_version must be 1")
     return Event.from_dict(_required(document, "event", "document"), "event")

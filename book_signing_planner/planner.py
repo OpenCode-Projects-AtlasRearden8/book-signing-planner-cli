@@ -7,7 +7,7 @@ from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any
 
 from .formatting import format_money, format_time_12, money_number, percent_number
-from .models import Event
+from .models import Book, Event
 
 KIND_LABELS = {
     "signing": "Book signing",
@@ -32,6 +32,30 @@ def _format_rate(value: Decimal) -> str:
     return f"{float(value * 100):g}%"
 
 
+def _allocate_missing(
+    remaining: int, missing: list[int], books: list[Book]
+) -> dict[int, int]:
+    """Split a target across estimated titles without exceeding available stock."""
+    allocations = {index: 0 for index in missing}
+    capacities = {index: books[index].available for index in missing}
+    active = [index for index in missing if capacities[index] > 0]
+    while remaining > 0 and active:
+        base, extra = divmod(remaining, len(active))
+        if base == 0:
+            for index in active[:remaining]:
+                allocations[index] += 1
+            break
+        for position, index in enumerate(active):
+            share = base + (1 if position < extra else 0)
+            capacity_left = capacities[index] - allocations[index]
+            give = min(share, capacity_left)
+            if give:
+                allocations[index] += give
+                remaining -= give
+        active = [index for index in active if allocations[index] < capacities[index]]
+    return allocations
+
+
 def _expected_sales(event: Event) -> tuple[dict[int, int], int, int, int]:
     books = list(event.books)
     provided = {
@@ -40,20 +64,19 @@ def _expected_sales(event: Event) -> tuple[dict[int, int], int, int, int]:
         if book.expected_sales is not None
     }
     missing = [index for index, book in enumerate(books) if book.expected_sales is None]
-    target = _round_units(
+    attendance_target = _round_units(
         Decimal(event.venue.expected_attendance)
         * event.sales.attendee_purchase_rate
         * event.sales.average_books_per_buyer
     )
-    provided_total = sum(value for value in provided.values() if value is not None)
-    target = max(target, provided_total)
+    allocations = {
+        index: value for index, value in provided.items() if value is not None
+    }
+    provided_total = sum(allocations.values())
+    target = max(attendance_target, provided_total) if missing else provided_total
     remaining = max(0, target - provided_total)
-    allocations = dict(provided)
     if missing:
-        base, extra = divmod(remaining, len(missing))
-        for position, index in enumerate(missing):
-            allocation = base + (1 if position < extra else 0)
-            allocations[index] = min(books[index].available, allocation)
+        allocations.update(_allocate_missing(remaining, missing, books))
     return allocations, target, len(provided), len(missing)
 
 
@@ -389,7 +412,8 @@ def _packing(event: Event, stock_rows: list[dict[str, Any]]) -> list[dict[str, A
     ]
     if not books:
         books = ["No copies planned; revisit expected sales before packing."]
-    books.append("Bags for buyers")
+    else:
+        books.append("Bags for buyers")
 
     categories: list[dict[str, Any]] = [{"category": "Books", "items": books}]
     if event.kind in {"signing", "hybrid"}:
@@ -448,6 +472,10 @@ def _packing(event: Event, stock_rows: list[dict[str, Any]]) -> list[dict[str, A
 
 
 def _follow_up(event: Event) -> list[dict[str, Any]]:
+    final_days = max(14, event.follow_up.review_days + 7)
+    final_label = (
+        "Two-week follow-up" if final_days == 14 else f"{final_days} days after"
+    )
     milestones = [
         {
             "date": _add_days(event.date, 1),
@@ -480,8 +508,8 @@ def _follow_up(event: Event) -> list[dict[str, Any]]:
             ],
         },
         {
-            "date": _add_days(event.date, max(14, event.follow_up.review_days + 7)),
-            "label": "Two-week follow-up",
+            "date": _add_days(event.date, final_days),
+            "label": final_label,
             "tasks": [
                 "Ask the venue for a testimonial or referral.",
                 "Follow up with any unanswered leads.",
@@ -559,11 +587,11 @@ def _risk_notes(
 def _assumptions(event: Event, totals: dict[str, Any]) -> list[str]:
     assumptions = [
         (
-            f"Default sales estimate: {_format_rate(event.sales.attendee_purchase_rate)} of "
+            f"Default attendance estimate: {_format_rate(event.sales.attendee_purchase_rate)} of "
             f"{event.venue.expected_attendance} attendees buy "
             f"{float(event.sales.average_books_per_buyer):g} "
-            f"{'book' if event.sales.average_books_per_buyer == 1 else 'books'} each, a target of "
-            f"{totals['target_units']} units."
+            f"{'book' if event.sales.average_books_per_buyer == 1 else 'books'} each. "
+            f"The plan target is {totals['target_units']} units after overrides and stock caps."
         ),
         "Copies to bring: expected sales plus a 25% buffer (minimum 3), capped at available stock after reserve.",
         "Break-even uses fixed event costs and the projected title mix; unsold stock is not counted as an event expense.",
@@ -599,6 +627,18 @@ def build_plan(event: Event, promo_text: str | None = None) -> dict[str, Any]:
         break_even_units = _ceil_units(fixed_event_costs / average_margin)
     else:
         break_even_units = None
+
+    if break_even_units is None:
+        break_even_revenue = None
+    elif break_even_units == 0:
+        break_even_revenue = Decimal(0)
+    else:
+        average_revenue = totals["projected_revenue"] / Decimal(
+            totals["projected_units_sold"]
+        )
+        break_even_revenue = (average_revenue * Decimal(break_even_units)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
 
     budget = {
         "currency": event.budget.currency,
@@ -651,7 +691,7 @@ def build_plan(event: Event, promo_text: str | None = None) -> dict[str, Any]:
         "projected_net": projected_net,
         "average_margin_per_unit": average_margin,
         "break_even_units": break_even_units,
-        "break_even_revenue": fixed_event_costs,
+        "break_even_revenue": break_even_revenue,
         "projected_units_sold": totals["projected_units_sold"],
     }
     risk_notes = _risk_notes(event, budget, stock_rows, travel)
@@ -664,6 +704,7 @@ def build_plan(event: Event, promo_text: str | None = None) -> dict[str, Any]:
         "fixed_event_costs": fixed_event_costs,
         "projected_net": projected_net,
         "break_even_units": break_even_units,
+        "break_even_revenue": break_even_revenue,
         "cash_to_prepare": budget["total_cash_to_prepare"],
         "risk_count": len(risk_notes),
     }

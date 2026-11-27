@@ -6,7 +6,12 @@ import urllib.error
 import pytest
 
 from book_signing_planner.models import Event
-from book_signing_planner.promo import PromoError, build_prompt, generate_promo
+from book_signing_planner.promo import (
+    PromoError,
+    _NoRedirect,
+    build_prompt,
+    generate_promo,
+)
 
 
 class FakeResponse:
@@ -81,6 +86,23 @@ def test_generate_promo_uses_api_key_and_full_endpoint(event: Event) -> None:
     assert captured["auth"] == "Bearer test-bearer-token"
 
 
+def test_generate_promo_preserves_endpoint_query(event: Event) -> None:
+    captured = {}
+
+    def opener(request, timeout):
+        captured["url"] = request.full_url
+        return FakeResponse(
+            json.dumps({"choices": [{"message": {"content": "Copy"}}]}).encode()
+        )
+
+    generate_promo(
+        event,
+        endpoint="https://llm.example/v1?tenant=alpha",
+        opener=opener,
+    )
+    assert captured["url"] == "https://llm.example/v1/chat/completions?tenant=alpha"
+
+
 def test_generate_promo_accepts_content_parts(event: Event) -> None:
     def opener(request, timeout):
         return FakeResponse(
@@ -148,3 +170,65 @@ def test_generate_promo_reports_connection_error(event: Event) -> None:
 def test_generate_promo_rejects_bad_timeout(event: Event) -> None:
     with pytest.raises(PromoError, match="timeout"):
         generate_promo(event, timeout=0)
+
+
+def test_generate_promo_rejects_non_http_endpoint(event: Event) -> None:
+    with pytest.raises(PromoError, match="http or https"):
+        generate_promo(event, endpoint="file:///tmp/plan.json")
+
+
+def test_generate_promo_rejects_invalid_endpoint_port(event: Event) -> None:
+    with pytest.raises(PromoError, match="invalid"):
+        generate_promo(event, endpoint="http://localhost:not-a-port/v1")
+
+
+def test_generate_promo_rejects_zero_endpoint_port(event: Event) -> None:
+    with pytest.raises(PromoError, match="port"):
+        generate_promo(event, endpoint="http://localhost:0/v1")
+
+
+def test_generate_promo_rejects_endpoint_credentials(event: Event) -> None:
+    with pytest.raises(PromoError, match="credentials"):
+        generate_promo(event, endpoint="https://user:secret@example.com/v1")
+
+
+def test_generate_promo_rejects_empty_model(event: Event) -> None:
+    with pytest.raises(PromoError, match="model is empty"):
+        generate_promo(event, model="   ")
+
+
+def test_generate_promo_rejects_non_finite_timeout(event: Event) -> None:
+    with pytest.raises(PromoError, match="finite"):
+        generate_promo(event, timeout=float("nan"))
+
+
+def test_generate_promo_strips_api_key(event: Event) -> None:
+    captured = {}
+
+    def opener(request, timeout):
+        captured["auth"] = request.get_header("Authorization")
+        return FakeResponse(
+            json.dumps({"choices": [{"message": {"content": "Copy"}}]}).encode()
+        )
+
+    generate_promo(event, api_key="  test-token  ", opener=opener)
+    assert captured["auth"] == "Bearer test-token"
+
+
+def test_generate_promo_reports_read_error(event: Event) -> None:
+    class BrokenResponse(FakeResponse):
+        def read(self) -> bytes:
+            raise OSError("socket closed")
+
+    def opener(request, timeout):
+        return BrokenResponse(b"")
+
+    with pytest.raises(PromoError, match="promo request failed"):
+        generate_promo(event, opener=opener)
+
+
+def test_redirect_handler_refuses_redirects() -> None:
+    with pytest.raises(PromoError, match="redirected"):
+        _NoRedirect().redirect_request(
+            None, None, 302, "Found", {}, "https://elsewhere.example/"
+        )

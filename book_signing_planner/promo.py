@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import math
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NoReturn
+from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request
 
 from .formatting import format_date_long, format_time_12
@@ -21,13 +23,51 @@ class PromoError(RuntimeError):
     """Raised when promo copy cannot be generated."""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> NoReturn:
+        raise PromoError(
+            f"promo endpoint redirected to {newurl}; use the final endpoint URL"
+        )
+
+
 def _endpoint_url(endpoint: str) -> str:
-    base = endpoint.strip().rstrip("/")
+    base = endpoint.strip()
     if not base:
         raise PromoError("promo endpoint is empty")
-    if base.endswith("/chat/completions"):
-        return base
-    return f"{base}/chat/completions"
+    if any(char.isspace() for char in base):
+        raise PromoError("promo endpoint must not contain whitespace")
+    try:
+        parsed = urlsplit(base)
+        port = parsed.port
+    except ValueError as exc:
+        raise PromoError(f"promo endpoint is invalid: {exc}") from None
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise PromoError("promo endpoint must be an http or https URL")
+    if port is not None and port < 1:
+        raise PromoError("promo endpoint port must be between 1 and 65535")
+    if parsed.username or parsed.password:
+        raise PromoError(
+            "promo endpoint must not include credentials; use --api-key-env instead"
+        )
+    path = parsed.path.rstrip("/")
+    if not path.endswith("/chat/completions"):
+        path = f"{path}/chat/completions"
+    return urlunsplit(
+        (parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment)
+    )
+
+
+def _open(request: Request, timeout: float) -> Any:
+    opener = urllib.request.build_opener(_NoRedirect)
+    return opener.open(request, timeout=timeout)
 
 
 def build_prompt(event: Event) -> str:
@@ -106,8 +146,12 @@ def generate_promo(
     opener: Callable[..., Any] | None = None,
 ) -> str:
     """Draft promo copy with an OpenAI-compatible chat-completions endpoint."""
-    if timeout <= 0:
-        raise PromoError("promo timeout must be greater than zero")
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise PromoError("promo timeout must be a finite number greater than zero")
+    model = model.strip()
+    if not model:
+        raise PromoError("promo model is empty")
+    api_key = api_key.strip() if api_key else None
     request_body = {
         "model": model,
         "messages": [
@@ -137,7 +181,7 @@ def generate_promo(
         headers=headers,
         method="POST",
     )
-    call = opener or urllib.request.urlopen
+    call = opener or _open
     try:
         response = call(request, timeout=timeout)
         try:
@@ -146,6 +190,8 @@ def generate_promo(
             close = getattr(response, "close", None)
             if callable(close):
                 close()
+    except PromoError:
+        raise
     except urllib.error.HTTPError as exc:
         raise PromoError(f"promo endpoint returned HTTP {exc.code}") from None
     except urllib.error.URLError as exc:
@@ -153,6 +199,8 @@ def generate_promo(
         raise PromoError(f"could not reach promo endpoint: {reason}") from None
     except TimeoutError:
         raise PromoError("promo request timed out") from None
+    except OSError as exc:
+        raise PromoError(f"promo request failed: {exc}") from None
 
     try:
         payload = json.loads(raw.decode("utf-8"))

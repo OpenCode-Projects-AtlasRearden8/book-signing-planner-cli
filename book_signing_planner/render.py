@@ -77,6 +77,7 @@ def render_markdown(plan: dict[str, Any]) -> str:
                 f"| Fixed event costs | {_money(summary['fixed_event_costs'], currency)} |",
                 f"| Projected net | {_money(summary['projected_net'], currency)} |",
                 f"| Break-even copies | {summary['break_even_units'] if summary['break_even_units'] is not None else 'Not reachable at this mix'} |",
+                f"| Break-even revenue | {_money(summary['break_even_revenue'], currency) if summary['break_even_revenue'] is not None else 'Not reachable at this mix'} |",
                 f"| Cash to prepare | {_money(summary['cash_to_prepare'], currency)} |",
             ],
         )
@@ -90,19 +91,20 @@ def render_markdown(plan: dict[str, Any]) -> str:
     lines.extend(_section("Watch list", risk_lines))
 
     stock_lines = [
-        "Available copies are owned minus reserve. Expected sales may be provided or estimated.",
+        "Available copies are owned minus reserve. Basis shows whether expected sales came from the event file or the estimate.",
         "",
-        "| Title | Price | Available | Expected | Bring | Revenue | Margin |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Title | Price | Available | Expected | Basis | Bring | Revenue | Margin |",
+        "| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |",
     ]
     for row in plan["stock"]:
+        basis = "Config" if row["expected_source"] == "provided" else "Estimated"
         stock_lines.append(
             f"| {_cell(row['title'])} | {_money(row['price'], currency)} | {row['available']} | "
-            f"{row['expected_sales']} | {row['copies_to_bring']} | "
+            f"{row['expected_sales']} | {basis} | {row['copies_to_bring']} | "
             f"{_money(row['projected_revenue'], currency)} | {_money(row['projected_margin'], currency)} |"
         )
     stock_lines.append(
-        f"| **Total** | | | **{summary['projected_units_sold']}** | **{summary['copies_to_bring']}** | "
+        f"| **Total** | | | **{summary['projected_units_sold']}** | | **{summary['copies_to_bring']}** | "
         f"**{_money(budget['projected_revenue'], currency)}** | "
         f"**{_money(budget['projected_gross_profit'], currency)}** |"
     )

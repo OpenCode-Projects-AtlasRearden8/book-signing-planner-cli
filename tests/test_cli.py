@@ -104,3 +104,19 @@ def test_version_exits_zero(capsys) -> None:
         cli.main(["--version"])
     assert exc.value.code == 0
     assert "book-signing-planner" in capsys.readouterr().out
+
+
+def test_plan_writes_to_stdout_with_dash(capsys) -> None:
+    code = cli.main(["plan", str(EXAMPLE), "--format", "json", "--out", "-"])
+    captured = capsys.readouterr()
+    assert code == 0
+    assert json.loads(captured.out)["event"]["title"] == "Cedar Creek AI Night"
+
+
+def test_missing_config_returns_clean_error(capsys, tmp_path: Path) -> None:
+    missing = tmp_path / "missing.json"
+    code = cli.main(["plan", str(missing)])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "could not read" in captured.err
+    assert "Traceback" not in captured.err

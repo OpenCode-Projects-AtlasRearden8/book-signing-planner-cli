@@ -70,3 +70,21 @@ def test_rejects_invalid_currency(raw_event: dict) -> None:
     raw_event["budget"]["currency"] = "dollars"
     with pytest.raises(ConfigError, match="three-letter currency"):
         Event.from_dict(raw_event)
+
+
+def test_rejects_fractional_schema_version(raw_document: dict) -> None:
+    raw_document["schema_version"] = 1.0
+    with pytest.raises(ConfigError, match="schema_version"):
+        event_from_document(raw_document)
+
+
+def test_rejects_time_with_seconds(raw_event: dict) -> None:
+    raw_event["start_time"] = "18:30:45"
+    with pytest.raises(ConfigError, match="HH:MM"):
+        Event.from_dict(raw_event)
+
+
+def test_rejects_copies_to_bring_above_available(raw_event: dict) -> None:
+    raw_event["books"][0]["copies_to_bring"] = 53
+    with pytest.raises(ConfigError, match="cannot exceed available stock"):
+        Event.from_dict(raw_event)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 from decimal import Decimal
 
 from book_signing_planner.models import Event
@@ -16,6 +17,7 @@ def test_stock_budget_and_break_even(event: Event) -> None:
     assert summary["fixed_event_costs"] == Decimal("97.50")
     assert summary["projected_net"] == Decimal("188.21")
     assert summary["break_even_units"] == 7
+    assert summary["break_even_revenue"] == Decimal("141.77")
     assert summary["cash_to_prepare"] == Decimal("287.50")
 
     first, second = plan["stock"]
@@ -27,6 +29,7 @@ def test_stock_budget_and_break_even(event: Event) -> None:
     assert second["copies_to_bring"] == 12
     assert plan["budget"]["stock_cost"] == Decimal("130.00")
     assert plan["budget"]["projected_gross_profit"] == Decimal("285.71")
+    assert plan["budget"]["break_even_revenue"] == Decimal("141.77")
 
 
 def test_provided_sales_are_used(event: Event) -> None:
@@ -42,6 +45,16 @@ def test_provided_sales_are_used(event: Event) -> None:
     assert any(
         "2 title(s) came from the config" in note for note in plan["assumptions"]
     )
+
+
+def test_all_provided_sales_set_target_to_provided_total(event: Event) -> None:
+    books = (
+        replace(event.books[0], expected_sales=5),
+        replace(event.books[1], expected_sales=5),
+    )
+    event = replace(event, books=books)
+    plan = build_plan(event)
+    assert any("plan target is 10 units" in note for note in plan["assumptions"])
 
 
 def test_copies_to_bring_override(event: Event) -> None:
@@ -100,6 +113,8 @@ def test_zero_sales_and_negative_net_are_flagged(raw_event: dict) -> None:
     plan = build_plan(event)
     assert plan["summary"]["projected_units_sold"] == 0
     assert plan["summary"]["copies_to_bring"] == 0
+    assert plan["summary"]["break_even_units"] is None
+    assert plan["summary"]["break_even_revenue"] is None
     assert any("Projected sales are zero" in note for note in plan["risk_notes"])
 
 
@@ -130,3 +145,56 @@ def test_pack_override_caps_estimated_sales(raw_event: dict) -> None:
     assert first["expected_sales"] == 5
     assert first["expected_capped"] is True
     assert any("expected sales were capped at 5" in note for note in plan["risk_notes"])
+
+
+def test_estimated_sales_redistribute_after_stock_cap(raw_event: dict) -> None:
+    raw_event["venue"]["expected_attendance"] = 100
+    raw_event["sales"] = {
+        "attendee_purchase_rate": 0.55,
+        "average_books_per_buyer": 1,
+    }
+    raw_event["books"][0]["copies_owned"] = 10
+    raw_event["books"][0]["reserve"] = 0
+    raw_event["books"][1]["copies_owned"] = 100
+    raw_event["books"][1]["reserve"] = 0
+    event = Event.from_dict(raw_event)
+    plan = build_plan(event)
+    assert [row["expected_sales"] for row in plan["stock"]] == [10, 45]
+    assert [row["copies_to_bring"] for row in plan["stock"]] == [10, 57]
+    assert plan["summary"]["projected_units_sold"] == 55
+
+
+def test_long_review_window_updates_follow_up_label(raw_event: dict) -> None:
+    raw_event["follow_up"]["review_days"] = 30
+    event = Event.from_dict(raw_event)
+    plan = build_plan(event)
+    assert "37 days after" in [group["label"] for group in plan["follow_up"]]
+    assert "37 days after" in [item["label"] for item in plan["timeline"]]
+    assert "Two-week follow-up" not in [group["label"] for group in plan["follow_up"]]
+
+
+def test_signing_event_omits_reading_gear(raw_event: dict) -> None:
+    raw_event["kind"] = "signing"
+    event = Event.from_dict(raw_event)
+    plan = build_plan(event)
+    categories = [group["category"] for group in plan["packing"]]
+    assert "Signing desk" in categories
+    assert "Reading" not in categories
+
+
+def test_negative_net_is_flagged(raw_event: dict) -> None:
+    raw_event["budget"]["other"] = 5000
+    event = Event.from_dict(raw_event)
+    plan = build_plan(event)
+    assert plan["summary"]["projected_net"] < 0
+    assert any("Projected net is negative" in note for note in plan["risk_notes"])
+
+
+def test_previous_day_departure_is_flagged(raw_event: dict) -> None:
+    raw_event["start_time"] = "08:00"
+    raw_event["end_time"] = "09:00"
+    raw_event["travel"]["drive_minutes"] = 600
+    event = Event.from_dict(raw_event)
+    plan = build_plan(event)
+    assert plan["travel_plan"]["departure"].date() == event.date - timedelta(days=1)
+    assert any("previous day" in note for note in plan["risk_notes"])
